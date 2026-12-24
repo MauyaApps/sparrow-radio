@@ -76,7 +76,62 @@ type CreateStreamPayload {
   warnings: [String!]!
 }
 
+type Me {
+  userId: ID
+  isModerator: Boolean!
+  isAdmin: Boolean!
+}
+
+type AdminStats {
+  liveStreams: Int!
+  restrictedStreams: Int!
+  listeners: Int!
+  openReports: Int!
+  bannedUsers: Int!
+}
+
+type ModerationStream {
+  stream: Stream!
+  note: String!
+  "True while the owner cannot change the status."
+  locked: Boolean!
+  openReports: Int!
+}
+
+type ModerationStreamPage {
+  items: [ModerationStream!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type ReportGroup {
+  target: ModerationStream!
+  reports: [StreamReport!]!
+}
+
+type Moderator { userId: ID! createdAt: String! }
+
+type BannedUser { userId: ID! reason: String! createdAt: String! }
+
+type ModerationLogEntry {
+  id: ID!
+  "Moderator user id, or 'token' for the shared secret."
+  actor: String!
+  action: String!
+  targetId: ID!
+  note: String!
+  createdAt: String!
+}
+
 type Query {
+  me: Me!
+  adminStats: AdminStats!
+  moderationStreams(status: StreamStatus, category: Category, ownerId: ID, text: String, page: Int = 1, pageSize: Int = 20): ModerationStreamPage!
+  reportGroups(limit: Int = 50): [ReportGroup!]!
+  moderators: [Moderator!]!
+  bannedUsers: [BannedUser!]!
+  moderationLog(limit: Int = 50): [ModerationLogEntry!]!
   streams(
     contentType: ContentType
     category: Category
@@ -101,6 +156,11 @@ type Query {
 }
 
 type Mutation {
+  resolveStreamReports(streamId: ID!): Int!
+  addModerator(userId: ID!): Boolean!
+  removeModerator(userId: ID!): Boolean!
+  banUser(userId: ID!, reason: String!): Boolean!
+  unbanUser(userId: ID!): Boolean!
   createStream(input: CreateStreamInput!): CreateStreamPayload!
   updateStream(id: ID!, sourceUrl: String, description: String): Stream!
   deleteStream(id: ID!): Boolean!
