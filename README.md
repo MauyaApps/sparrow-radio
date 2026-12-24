@@ -74,6 +74,9 @@ mutation { moderateStream(id: "STREAM_ID", status: HIDDEN, note: "Policy violati
 mutation { resolveReport(id: "REPORT_ID") }
 ```
 
+While a moderator keeps a stream HIDDEN or CLOSED, its owner cannot change its status.
+Restoring it with `moderateStream(status: LIVE)` removes the lock.
+
 ## Tests and build
 
 ```powershell

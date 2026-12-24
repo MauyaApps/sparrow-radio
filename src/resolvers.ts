@@ -33,6 +33,7 @@ interface StreamRow {
   rating_count: number;
   created_at: string;
   status?: string;
+  moderator_locked?: number;
 }
 
 const toStream = (r: StreamRow) => ({
@@ -64,6 +65,15 @@ async function getStream(ctx: Context, id: string): Promise<StreamRow> {
     "SELECT streams.*, (SELECT COUNT(*) FROM stream_presence p WHERE p.stream_id = streams.id AND julianday(p.last_seen_at) > julianday('now', '-90 seconds')) AS listeners FROM streams WHERE id = ?",
   ).bind(id).first<StreamRow>();
   if (!row) throw new GraphQLError("Stream not found.", { extensions: { code: "NOT_FOUND" } });
+  return row;
+}
+
+/** Like getStream, but hidden and closed streams exist only for their owner. */
+async function getVisibleStream(ctx: Context, id: string): Promise<StreamRow> {
+  const row = await getStream(ctx, id);
+  if ((row.status ?? "LIVE") !== "LIVE" && row.owner_id !== ctx.userId) {
+    throw new GraphQLError("Stream not found.", { extensions: { code: "NOT_FOUND" } });
+  }
   return row;
 }
 
@@ -135,10 +145,7 @@ export const resolvers = {
     },
 
     chatMessages: async (_: unknown, a: { streamId: string; pageSize?: number }, ctx: Context) => {
-      const stream = await getStream(ctx, a.streamId);
-      if (stream.status !== "LIVE" && stream.owner_id !== ctx.userId) {
-        throw new GraphQLError("Stream not found.", { extensions: { code: "NOT_FOUND" } });
-      }
+      await getVisibleStream(ctx, a.streamId);
       const size = Math.min(Math.max(Math.trunc(a.pageSize ?? 50) || 50, 1), 200);
       const rows = await ctx.env.DB.prepare(
         "SELECT * FROM chat_messages WHERE stream_id = ? ORDER BY created_at DESC LIMIT ?",
@@ -224,7 +231,10 @@ export const resolvers = {
     },
 
     setStreamStatus: async (_: unknown, a: { id: string; status: "LIVE" | "HIDDEN" | "CLOSED" }, ctx: Context) => {
-      await requireOwner(ctx, a.id);
+      const row = await requireOwner(ctx, a.id);
+      if (row.moderator_locked === 1) {
+        throw new GraphQLError("A moderator has restricted this stream.", { extensions: { code: "FORBIDDEN" } });
+      }
       if (!["LIVE", "HIDDEN", "CLOSED"].includes(a.status)) {
         throw new GraphQLError("Unknown stream status.", { extensions: { code: "BAD_USER_INPUT" } });
       }
@@ -234,7 +244,7 @@ export const resolvers = {
 
     rateStream: async (_: unknown, a: { id: string; value: number }, ctx: Context) => {
       const userId = requireUser(ctx);
-      await getStream(ctx, a.id);
+      await getVisibleStream(ctx, a.id);
       if (!Number.isInteger(a.value) || a.value < 1 || a.value > 5) {
         throw new GraphQLError("Rating must be from 1 to 5.", { extensions: { code: "BAD_USER_INPUT" } });
       }
@@ -245,7 +255,7 @@ export const resolvers = {
     },
 
     joinStream: async (_: unknown, a: { id: string; clientId: string }, ctx: Context) => {
-      await getStream(ctx, a.id);
+      await getVisibleStream(ctx, a.id);
       const clientId = validateClientId(a.clientId);
       await ctx.env.DB.prepare(
         "DELETE FROM stream_presence WHERE stream_id = ? AND julianday(last_seen_at) <= julianday('now', '-90 seconds')",
@@ -257,7 +267,7 @@ export const resolvers = {
     },
 
     heartbeatStream: async (_: unknown, a: { id: string; clientId: string }, ctx: Context) => {
-      await getStream(ctx, a.id);
+      await getVisibleStream(ctx, a.id);
       const clientId = validateClientId(a.clientId);
       await ctx.env.DB.prepare(
         "INSERT INTO stream_presence (stream_id, client_id) VALUES (?, ?) ON CONFLICT(stream_id, client_id) DO UPDATE SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
@@ -266,7 +276,7 @@ export const resolvers = {
     },
 
     leaveStream: async (_: unknown, a: { id: string; clientId: string }, ctx: Context) => {
-      await getStream(ctx, a.id);
+      await getVisibleStream(ctx, a.id);
       const clientId = validateClientId(a.clientId);
       await ctx.env.DB.prepare("DELETE FROM stream_presence WHERE stream_id = ? AND client_id = ?").bind(a.id, clientId).run();
       return toStream(await getStream(ctx, a.id));
@@ -274,7 +284,7 @@ export const resolvers = {
 
     sendChatMessage: async (_: unknown, a: { streamId: string; body: string }, ctx: Context) => {
       const userId = requireUser(ctx);
-      await getStream(ctx, a.streamId);
+      await getVisibleStream(ctx, a.streamId);
       const body = (a.body ?? "").trim();
       if (body.length < 1 || body.length > 500) {
         throw new GraphQLError("Chat message must be 1-500 characters.", { extensions: { code: "BAD_USER_INPUT" } });
@@ -312,7 +322,7 @@ export const resolvers = {
 
     reportStream: async (_: unknown, a: { streamId: string; reason: string }, ctx: Context) => {
       const userId = requireUser(ctx);
-      await getStream(ctx, a.streamId);
+      await getVisibleStream(ctx, a.streamId);
       const reason = (a.reason ?? "").trim();
       if (reason.length < 3 || reason.length > 500) {
         throw new GraphQLError("Report reason must be 3-500 characters.", { extensions: { code: "BAD_USER_INPUT" } });
@@ -329,8 +339,8 @@ export const resolvers = {
         throw new GraphQLError("Invalid moderation action.", { extensions: { code: "BAD_USER_INPUT" } });
       }
       await getStream(ctx, a.id);
-      await ctx.env.DB.prepare("UPDATE streams SET status = ?, moderation_note = ? WHERE id = ?")
-        .bind(a.status, a.note.trim(), a.id).run();
+      await ctx.env.DB.prepare("UPDATE streams SET status = ?, moderation_note = ?, moderator_locked = ? WHERE id = ?")
+        .bind(a.status, a.note.trim(), a.status === "LIVE" ? 0 : 1, a.id).run();
       return toStream(await getStream(ctx, a.id));
     },
 
