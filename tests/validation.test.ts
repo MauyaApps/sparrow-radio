@@ -75,6 +75,12 @@ describe("buildStreamQuery", () => {
     expect(q.countBinds[0]).toBe("%50\\%\\_off%");
   });
 
+  it("uses a single-character LIKE escape, as SQLite requires", () => {
+    const q = buildStreamQuery({ text: "night" });
+    const escapes = [...q.countSql.matchAll(/ESCAPE '([^']*)'/g)].map((m) => m[1]);
+    expect(escapes).toEqual(["\\", "\\", "\\"]);
+  });
+
   it("clamps paging", () => {
     expect(clampPaging(0, 9999)).toEqual({ page: 1, pageSize: 50, offset: 0 });
     expect(clampPaging(3, 12).offset).toBe(24);

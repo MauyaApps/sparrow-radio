@@ -64,15 +64,19 @@ site.
 
 ## Moderation
 
-Set `RADIO_MODERATOR_TOKEN` as a Worker secret (`wrangler secret put
-RADIO_MODERATOR_TOKEN`). Moderator-only GraphQL operations accept it in
-`x-radio-moderator-token`; never expose this secret in the web client:
+The admin panel is at `/admin`: statistics, reports grouped by stream, all streams with
+filters, chat removal, user bans, moderators and an action log.
 
-```graphql
-query { reports(pageSize: 50) { id streamId userId reason createdAt } }
-mutation { moderateStream(id: "STREAM_ID", status: HIDDEN, note: "Policy violation") { id status } }
-mutation { resolveReport(id: "REPORT_ID") }
-```
+Set `RADIO_MODERATOR_TOKEN` (32-512 characters) with `wrangler secret put
+RADIO_MODERATOR_TOKEN`. It is the administrator secret: only it can add or remove
+moderators. Enter it on `/admin` (kept in memory only), add moderators by their Sparrow
+user id (shown to them on `/admin` after sign-in), and have them use their own accounts.
+Never build the secret into the web client. API calls may send it in
+`x-radio-moderator-token`.
+
+Banning a user hides their live streams and blocks publishing, rating, chat and reports.
+Unbanning does not restore the streams. While a moderator keeps a stream HIDDEN or CLOSED,
+its owner cannot change its status.
 
 ## Tests and build
 

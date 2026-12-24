@@ -42,7 +42,7 @@ export function buildStreamQuery(f: StreamFilters) {
   if (text) {
     const like = `%${escapeLike(text)}%`;
     where.push(
-      "(name LIKE ? ESCAPE '\\\\' OR description LIKE ? ESCAPE '\\\\' OR conversation_topic LIKE ? ESCAPE '\\\\')",
+      "(name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR conversation_topic LIKE ? ESCAPE '\\')",
     );
     binds.push(like, like, like);
   }

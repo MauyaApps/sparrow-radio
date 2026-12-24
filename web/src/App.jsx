@@ -4,6 +4,7 @@ import HomePage from "./pages/HomePage";
 import StreamPage from "./pages/StreamPage";
 import CreateStreamForm from "./components/CreateStreamForm";
 const AccountPage = lazy(() => import("./pages/AccountPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
 import { getAccessToken, logout as endSession } from "./auth";
 
 export default function App() {
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/create" element={<CreateStreamForm />} />
           <Route path="/account" element={<Suspense fallback={<p>Загрузка входа…</p>}><AccountPage /></Suspense>} />
+          <Route path="/admin" element={<Suspense fallback={<p>Загрузка…</p>}><AdminPage /></Suspense>} />
           <Route path="/stream/:id" element={<StreamPage />} />
           <Route path="*" element={<p>Страница не найдена.</p>} />
         </Routes>
